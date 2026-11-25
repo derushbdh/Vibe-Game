@@ -46,6 +46,33 @@ import {
   MEDKIT_PITY_BONUS,
   MEDKIT_HEAL_VALUE,
 } from './game/constants';
+import { startNewAttempt, track } from './analytics';
+
+// --- ВСПОМОГАТЕЛЬНЫЕ ХУКИ ТЕЛЕМЕТРИИ ---
+let hasTrackedGameOver = false;
+const trackedPhases = new Set<number>();
+
+function trackPhaseReached(phase: 2 | 3 | 4): void {
+  if (trackedPhases.has(phase)) return;
+  trackedPhases.add(phase);
+  track(`phase_${phase}_reached`, {
+    score: player.kills,
+    elapsed_sec: Math.round(elapsed),
+    level_reached: player.lvl,
+  });
+}
+
+function trackGameOver(outcome: 'defeat' | 'victory' | 'surrender'): void {
+  if (hasTrackedGameOver) return;
+  hasTrackedGameOver = true;
+  track('game_over', {
+    score: player.kills,
+    phase: getCurrentPhaseNumber(),
+    duration_sec: Math.round(elapsed),
+    outcome,
+    level_reached: player.lvl,
+  });
+}
 
 // --- ИНТЕРФЕЙСЫ И ТИПЫ ДЛЯ TYPESCRIPT STRICT ---
 interface HeroClass {
@@ -1241,6 +1268,7 @@ function surrenderRun(): void {
     overclockedModules: Array.from(overclockedSkills).map((k) => SKILLS[k]?.name || k),
   });
   saveGame();
+  trackGameOver('surrender');
   renderMenu(getRunSummaryBanner('🏳️ ЗАБЕГ ЗАВЕРШЕН (СДАЛИСЬ)', 'surrender'));
   document.getElementById('menuModal')!.style.display = 'flex';
 }
@@ -1317,7 +1345,10 @@ window.addEventListener('pointerup', () => {
   joy.dx = joy.dy = 0;
 });
 
-function startGame(): void {
+function startGame(isRetry = false): void {
+  startNewAttempt();
+  hasTrackedGameOver = false;
+  trackedPhases.clear();
   document.getElementById('menuModal')!.style.display = 'none';
   const gameOverModal = document.getElementById('gameOverModal');
   if (gameOverModal) gameOverModal.style.display = 'none';
@@ -1412,6 +1443,17 @@ function startGame(): void {
   save.telemetry.totalRuns++;
   save.telemetry.classPicks[cls.name] = (save.telemetry.classPicks[cls.name] || 0) + 1;
   saveGame();
+  track('game_start', {
+    hero_id: cls.id,
+    is_hardcore: isHardcore,
+    is_retry: isRetry,
+  });
+  if (isRetry) {
+    track('game_retry', {
+      hero_id: cls.id,
+      is_hardcore: isHardcore,
+    });
+  }
   updateHud();
 }
 
@@ -1517,6 +1559,11 @@ function openLevelUp(): void {
         addFloatText(player.x, player.y - 25, `ЭВОЛЮЦИЯ: ${oc.title}!`, oc.color, 18);
         save.telemetry.skillPickCounts[oc.title] = (save.telemetry.skillPickCounts[oc.title] || 0) + 1;
         saveGame();
+        track('upgrade_selected', {
+          upgrade_id: k,
+          new_level: 'overclock',
+          phase: getCurrentPhaseNumber(),
+        });
 
         document.getElementById('levelModal')!.style.display = 'none';
 
@@ -1598,6 +1645,11 @@ function openLevelUp(): void {
 
         save.telemetry.skillPickCounts[sk.name] = (save.telemetry.skillPickCounts[sk.name] || 0) + 1;
         saveGame();
+        track('upgrade_selected', {
+          upgrade_id: k,
+          new_level: nextLvl,
+          phase: getCurrentPhaseNumber(),
+        });
 
         document.getElementById('levelModal')!.style.display = 'none';
 
@@ -1935,6 +1987,7 @@ function damagePlayer(dmg: number): boolean {
       overclockedModules: Array.from(overclockedSkills).map((k) => OVERCLOCK_SKILLS[k]?.title || k),
     });
     saveGame();
+    trackGameOver('defeat');
 
     // Заполнение данных модального окна экрана поражения
     const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
@@ -2600,6 +2653,7 @@ function update(dt: number): void {
 
     if (isP2Trigger) {
       currentPhase = 'PHASE_2_BOSS';
+      trackPhaseReached(2);
       const bossKinds: ('dreadnought' | 'archon' | 'singularity')[] = ['dreadnought', 'archon', 'singularity'];
       const chosenBoss = bossKinds[Math.floor(Math.random() * bossKinds.length)];
       spawnedBossTypes = [chosenBoss];
@@ -2695,6 +2749,7 @@ function update(dt: number): void {
 
     if (isP4Trigger) {
       currentPhase = 'PHASE_4_DUAL_BOSS';
+      trackPhaseReached(4);
       phase4ArenaCenter = { x: Math.round(player.x), y: Math.round(player.y) };
       phase4ArenaGraceTimer = 4.0;
       laserDamageTimer = 0;
@@ -2876,6 +2931,7 @@ function update(dt: number): void {
       // Смерть первого босса в Фазе 2: Триггер Фазы 3, Ядро Пробуждения и отталкивающая волна
       if (e.type === 'boss' && currentPhase === 'PHASE_2_BOSS') {
         currentPhase = 'PHASE_3_ESCALATION';
+        trackPhaseReached(3);
         phase3StartTime = elapsed;
         phase3StartKills = player.kills;
         phase3NonSwarmKills = 0;
@@ -3358,6 +3414,7 @@ function triggerVictory(): void {
     overclockedModules: ocNames,
   });
   saveGame();
+  trackGameOver('victory');
 
   const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
   const secs = String(Math.floor(elapsed % 60)).padStart(2, '0');
@@ -4397,14 +4454,14 @@ function loop(now: number): void {
 }
 
 // Привязка кнопок интерфейса
-document.getElementById('startBtn')!.onclick = startGame;
+document.getElementById('startBtn')!.onclick = () => startGame(false);
 
 const retryBtn = document.getElementById('retryBtn');
 if (retryBtn) {
   retryBtn.onclick = () => {
     const gameOverModal = document.getElementById('gameOverModal');
     if (gameOverModal) gameOverModal.style.display = 'none';
-    startGame();
+    startGame(true);
   };
 }
 
@@ -4424,7 +4481,7 @@ if (vicRetryBtn) {
   vicRetryBtn.onclick = () => {
     const victoryModal = document.getElementById('victoryModal');
     if (victoryModal) victoryModal.style.display = 'none';
-    startGame();
+    startGame(true);
   };
 }
 
