@@ -45,6 +45,7 @@ import {
   MEDKIT_DROP_CHANCE,
   MEDKIT_PITY_BONUS,
   MEDKIT_HEAL_VALUE,
+  PLAYER_XP_GAIN_MULT,
 } from './game/constants';
 import { startNewAttempt, track } from './analytics';
 
@@ -3285,7 +3286,7 @@ function update(dt: number): void {
         player.hp = Math.min(player.maxHp, player.hp + 40);
         addFloatText(player.x, player.y - 30, 'ТРОФЕЙ БОССА: +40 HP!', '#ffd700', 18);
       }
-      player.xp += g.xp;
+      player.xp += g.xp * PLAYER_XP_GAIN_MULT;
       gems.splice(i, 1);
 
       if (player.xp >= player.nextXp) {
