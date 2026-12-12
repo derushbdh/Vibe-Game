@@ -46,12 +46,29 @@ import {
   MEDKIT_PITY_BONUS,
   MEDKIT_HEAL_VALUE,
   PLAYER_XP_GAIN_MULT,
+  PLAYER_CR_GAIN_MULT,
 } from './game/constants';
 import { startNewAttempt, track } from './analytics';
 
 // --- ВСПОМОГАТЕЛЬНЫЕ ХУКИ ТЕЛЕМЕТРИИ ---
 let hasTrackedGameOver = false;
 const trackedPhases = new Set<number>();
+let crCarry = 0;
+
+/**
+ * Начисляет кредиты CR с учётом PLAYER_CR_GAIN_MULT.
+ * Дробный остаток копится в crCarry, чтобы мелкие враги (1 CR) давали ровно 25% без потерь.
+ */
+function awardCredits(rawAmount: number): number {
+  const scaled = rawAmount * PLAYER_CR_GAIN_MULT + crCarry;
+  const whole = Math.floor(scaled);
+  crCarry = scaled - whole;
+  if (whole > 0) {
+    player.runGold += whole;
+    save.gold += whole;
+  }
+  return whole;
+}
 
 function trackPhaseReached(phase: 2 | 3 | 4): void {
   if (trackedPhases.has(phase)) return;
@@ -1350,6 +1367,7 @@ function startGame(isRetry = false): void {
   startNewAttempt();
   hasTrackedGameOver = false;
   trackedPhases.clear();
+  crCarry = 0;
   document.getElementById('menuModal')!.style.display = 'none';
   const gameOverModal = document.getElementById('gameOverModal');
   if (gameOverModal) gameOverModal.style.display = 'none';
@@ -1515,9 +1533,8 @@ function openLevelUp(): void {
 
   if (allAvailable.length === 0) {
     player.hp = player.maxHp;
-    player.runGold += 25;
-    save.gold += 25;
-    addFloatText(player.x, player.y - 20, 'МАКС УРОВЕНЬ! ПОЛНЫЙ ХИЛ / +25 CR', '#ffd700', 16);
+    const bonusCr = awardCredits(25);
+    addFloatText(player.x, player.y - 20, `МАКС УРОВЕНЬ! ПОЛНЫЙ ХИЛ / +${bonusCr} CR`, '#ffd700', 16);
     playSound('heal');
     state = 'PLAYING';
     lastTime = performance.now();
@@ -2703,9 +2720,10 @@ function update(dt: number): void {
           });
         }
       } else if (eventPick === 1) {
-        // Микро-ивент 2: Дрон-конвой (+80 CR)
+        // Микро-ивент 2: Дрон-конвой
+        const convoyCrLabel = Math.round(80 * PLAYER_CR_GAIN_MULT);
         bossWarningTimer = 4.0;
-        bossWarningText = '💰 ПЕРЕХВАТ: ГРУЗОВОЙ КОНВОЙ! (+80 CR) 💰';
+        bossWarningText = `💰 ПЕРЕХВАТ: ГРУЗОВОЙ КОНВОЙ! (+${convoyCrLabel} CR) 💰`;
         bossWarningSub = 'УНИЧТОЖЬТЕ ТЯЖЕЛЫЙ ТРАНСПОРТ ДЛЯ ПОЛУЧЕНИЯ КРЕДИТОВ';
         bossWarningColor = '#ffd700';
         playSound('boss_spawn');
@@ -2939,9 +2957,8 @@ function update(dt: number): void {
         phase3EventTimer = PHASE3_EVENT_INTERVAL_SEC;
         isOverclockUnlocked = true;
 
-        player.runGold += 50;
-        save.gold += 50;
-        addFloatText(e.x, e.y - 30, 'ЯДРО ПРОБУЖДЕНИЯ! +50 CR', '#ffd700', 20);
+        const coreCr = awardCredits(50);
+        addFloatText(e.x, e.y - 30, `ЯДРО ПРОБУЖДЕНИЯ! +${coreCr} CR`, '#ffd700', 20);
 
         for (let k = 0; k < 10; k++) {
           gems.push({
@@ -2976,12 +2993,11 @@ function update(dt: number): void {
       if (currentPhase === 'PHASE_3_ESCALATION' && !e.isSwarm) {
         phase3NonSwarmKills++;
       }
-      player.runGold += earnedGold;
-      save.gold += earnedGold;
+      const awardedCr = awardCredits(earnedGold);
       gems.push({ x: e.x, y: e.y, xp: e.xp, isBoss: e.type === 'boss' });
 
       if (e.isConvoy) {
-        addFloatText(e.x, e.y - 25, '+80 CR КОНВОЙ!', '#ffd700', 18);
+        addFloatText(e.x, e.y - 25, `+${awardedCr} CR КОНВОЙ!`, '#ffd700', 18);
         for (let p = 0; p < 20; p++) {
           addParticles(e.x, e.y, '#ffd700', 4, 3);
         }
@@ -3399,8 +3415,7 @@ function triggerVictory(): void {
   if (boredomBtn) boredomBtn.style.pointerEvents = 'none';
   if (boredomModal) boredomModal.style.pointerEvents = 'none';
 
-  player.runGold += PHASE4_VICTORY_CR_BONUS;
-  save.gold += PHASE4_VICTORY_CR_BONUS;
+  awardCredits(PHASE4_VICTORY_CR_BONUS);
   save.telemetry.bestSurvivalSec = Math.max(save.telemetry.bestSurvivalSec, Math.round(elapsed));
   save.telemetry.maxLevelReached = Math.max(save.telemetry.maxLevelReached, player.lvl);
   save.telemetry.totalKills += player.kills;
@@ -3690,7 +3705,7 @@ function draw(): void {
       ctx.textAlign = 'center';
       ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = '#ffd700';
-      ctx.fillText('💰 КОНВОЙ (+80 CR)', e.x, e.y - e.r - 14);
+      ctx.fillText(`💰 КОНВОЙ (+${Math.round(80 * PLAYER_CR_GAIN_MULT)} CR)`, e.x, e.y - e.r - 14);
       ctx.restore();
     }
 
