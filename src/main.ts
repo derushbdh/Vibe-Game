@@ -47,6 +47,9 @@ import {
   MEDKIT_HEAL_VALUE,
   PLAYER_XP_GAIN_MULT,
   PLAYER_CR_GAIN_MULT,
+  MAX_PARTICLES,
+  MAX_FLOAT_TEXTS,
+  MAX_GEMS,
 } from './game/constants';
 import { startNewAttempt, track } from './analytics';
 
@@ -527,7 +530,7 @@ interface LightningArc {
 
 // --- DOM ЭЛЕМЕНТЫ ---
 const canvas = document.getElementById('c') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d')!;
+const ctx = canvas.getContext('2d', { alpha: false })!;
 
 let W = (canvas.width = window.innerWidth);
 let H = (canvas.height = window.innerHeight);
@@ -1477,6 +1480,9 @@ function startGame(isRetry = false): void {
 }
 
 function addFloatText(x: number, y: number, text: string, color = '#fff', size = 14): void {
+  if (floatTexts.length >= MAX_FLOAT_TEXTS) {
+    floatTexts.shift();
+  }
   floatTexts.push({
     x: x + (Math.random() - 0.5) * 14,
     y: y - 10,
@@ -1488,11 +1494,26 @@ function addFloatText(x: number, y: number, text: string, color = '#fff', size =
 }
 
 function addParticles(x: number, y: number, color: string, count = 10, speed = 3.5): void {
-  for (let i = 0; i < count; i++) {
+  const freeSlots = MAX_PARTICLES - particles.length;
+  if (freeSlots <= 0) return;
+  const spawnCount = Math.min(count, freeSlots);
+  for (let i = 0; i < spawnCount; i++) {
     const a = Math.random() * Math.PI * 2;
     const s = Math.random() * speed + 0.8;
     particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color });
   }
+}
+
+function spawnGem(x: number, y: number, xp: number, isBoss = false): void {
+  if (!isBoss && gems.length >= MAX_GEMS) {
+    // Сливаем XP в существующий обычный кристалл, чтобы не терять опыт и не перегружать рендер
+    const target = gems[gems.length - 1];
+    if (target && !target.isBoss) {
+      target.xp += xp;
+      return;
+    }
+  }
+  gems.push({ x, y, xp, isBoss });
 }
 
 function openLevelUp(): void {
@@ -2923,17 +2944,19 @@ function update(dt: number): void {
       }
     }
 
-    // Расталкивание врагов
+    // Расталкивание врагов (проверка квадрата расстояния без atan2/cos/sin)
     for (let j = 0; j < enemies.length; j++) {
       if (i === j) continue;
       const other = enemies[j];
-      const sepDist = Math.hypot(other.x - e.x, other.y - e.y);
+      const dx = e.x - other.x;
+      const dy = e.y - other.y;
       const minSep = e.r + other.r;
-      if (sepDist > 0 && sepDist < minSep) {
-        const overlap = (minSep - sepDist) * 0.08;
-        const sa = Math.atan2(e.y - other.y, e.x - other.x);
-        e.x += Math.cos(sa) * overlap;
-        e.y += Math.sin(sa) * overlap;
+      const distSq = dx * dx + dy * dy;
+      if (distSq > 0 && distSq < minSep * minSep) {
+        const sepDist = Math.sqrt(distSq);
+        const factor = ((minSep - sepDist) * 0.08) / sepDist;
+        e.x += dx * factor;
+        e.y += dy * factor;
       }
     }
 
@@ -2978,12 +3001,12 @@ function update(dt: number): void {
         addFloatText(e.x, e.y - 30, `ЯДРО ПРОБУЖДЕНИЯ! +${coreCr} CR`, '#ffd700', 20);
 
         for (let k = 0; k < 10; k++) {
-          gems.push({
-            x: e.x + (Math.random() - 0.5) * 60,
-            y: e.y + (Math.random() - 0.5) * 60,
-            xp: 6,
-            isBoss: false,
-          });
+          spawnGem(
+            e.x + (Math.random() - 0.5) * 60,
+            e.y + (Math.random() - 0.5) * 60,
+            6,
+            false
+          );
         }
 
         // Взрывная волна отталкивает мелких врагов на 300px
@@ -3011,7 +3034,7 @@ function update(dt: number): void {
         phase3NonSwarmKills++;
       }
       const awardedCr = awardCredits(earnedGold);
-      gems.push({ x: e.x, y: e.y, xp: e.xp, isBoss: e.type === 'boss' });
+      spawnGem(e.x, e.y, e.xp, e.type === 'boss');
 
       if (e.isConvoy) {
         addFloatText(e.x, e.y - 25, `+${awardedCr} CR КОНВОЙ!`, '#ffd700', 18);
@@ -3491,6 +3514,13 @@ function draw(): void {
   const camY = H / 2 - player.y;
   ctx.translate(camX, camY);
 
+  // Границы видимого окна (viewport culling) для пропуска объектов за экраном
+  const CULL_PAD = 90;
+  const viewLeft = player.x - W / 2 - CULL_PAD;
+  const viewRight = player.x + W / 2 + CULL_PAD;
+  const viewTop = player.y - H / 2 - CULL_PAD;
+  const viewBottom = player.y + H / 2 + CULL_PAD;
+
   // Бесконечная неоновая сетка пола
   const gridSize = 90;
   const startX = Math.floor((player.x - W / 2) / gridSize) * gridSize;
@@ -3583,11 +3613,11 @@ function draw(): void {
   }
 
   // Электрические лужи (Буря Теслы)
+  ctx.shadowBlur = 0;
   for (const ep of electricPuddles) {
+    if (ep.x + ep.r < viewLeft || ep.x - ep.r > viewRight || ep.y + ep.r < viewTop || ep.y - ep.r > viewBottom) continue;
     ctx.save();
     const alpha = Math.min(1, ep.life / 3.0);
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = '#b829ff';
     ctx.fillStyle = `rgba(184, 41, 255, ${alpha * 0.22})`;
     ctx.beginPath();
     ctx.arc(ep.x, ep.y, ep.r, 0, Math.PI * 2);
@@ -3605,33 +3635,28 @@ function draw(): void {
 
   // Огненные кольца (Сингулярная вспышка)
   for (const fr of fireRings) {
-    ctx.save();
+    if (fr.x + fr.maxR < viewLeft || fr.x - fr.maxR > viewRight || fr.y + fr.maxR < viewTop || fr.y - fr.maxR > viewBottom) continue;
     const alpha = Math.min(1, fr.life / 3.5);
-    ctx.shadowBlur = 14;
-    ctx.shadowColor = '#ff6600';
     ctx.strokeStyle = `rgba(255, 102, 0, ${alpha * 0.8})`;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(fr.x, fr.y, fr.maxR, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.restore();
   }
 
   // Плазменный след (Турбо-тяга)
   for (const pt of plasmaTrails) {
-    ctx.save();
+    if (pt.x < viewLeft || pt.x > viewRight || pt.y < viewTop || pt.y > viewBottom) continue;
     const alpha = Math.min(1, pt.life / 1.8);
-    ctx.shadowBlur = 10;
-    ctx.shadowColor = pt.color;
     ctx.fillStyle = `rgba(0, 229, 255, ${alpha * 0.35})`;
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
 
   // Волны Сверхновой
   for (const nw of novaWaves) {
+    if (nw.x + nw.maxR < viewLeft || nw.x - nw.maxR > viewRight || nw.y + nw.maxR < viewTop || nw.y - nw.maxR > viewBottom) continue;
     ctx.strokeStyle = `rgba(0, 255, 204, ${1 - nw.r / nw.maxR})`;
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -3639,12 +3664,11 @@ function draw(): void {
     ctx.stroke();
   }
 
-  // Кристаллы опыта (мягко пульсирующие кристаллы с четкими гранями)
+  // Кристаллы опыта (без дорогого shadowBlur — лёгкий ореол + яркая грань)
   for (const g of gems) {
+    if (g.x < viewLeft || g.x > viewRight || g.y < viewTop || g.y > viewBottom) continue;
     const pulse = 1 + Math.sin(elapsed * 4.5 + g.x * 0.05) * 0.12;
     const r = (g.isBoss ? 11 : 5.5) * pulse;
-    ctx.shadowBlur = 10;
-    ctx.shadowColor = g.isBoss ? '#ffd700' : '#00ffcc';
     ctx.fillStyle = g.isBoss ? '#ffd700' : g.xp > 1 ? '#00e5ff' : '#00ffcc';
     ctx.beginPath();
     ctx.moveTo(g.x, g.y - r);
@@ -3667,8 +3691,7 @@ function draw(): void {
 
   // Аптечки (нано-ремонт с неоновым зеленым крестом)
   for (const mk of medkits) {
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = '#10b981';
+    if (mk.x < viewLeft || mk.x > viewRight || mk.y < viewTop || mk.y > viewBottom) continue;
     ctx.beginPath();
     ctx.arc(mk.x, mk.y, 9, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
@@ -3684,10 +3707,14 @@ function draw(): void {
 
   // Враги
   for (const e of enemies) {
-    ctx.shadowBlur = 14;
-    ctx.shadowColor = e.color;
+    const isBoss = e.type === 'boss';
+    if (!isBoss && (e.x + e.r < viewLeft || e.x - e.r > viewRight || e.y + e.r < viewTop || e.y - e.r > viewBottom)) {
+      continue;
+    }
+    ctx.shadowBlur = isBoss ? 12 : 0;
+    if (isBoss) ctx.shadowColor = e.color;
     ctx.strokeStyle = e.color;
-    ctx.lineWidth = e.type === 'boss' ? 4 : 3;
+    ctx.lineWidth = isBoss ? 4 : 3;
     ctx.beginPath();
     for (let k = 0; k < e.sides; k++) {
       const a = (k * Math.PI * 2) / e.sides + elapsed * 1.5;
@@ -3698,6 +3725,7 @@ function draw(): void {
     }
     ctx.closePath();
     ctx.stroke();
+    if (isBoss) ctx.shadowBlur = 0;
 
     // Визуальные маркеры элитных врагов и конвоя
     if (e.isElite) {
@@ -3848,28 +3876,34 @@ function draw(): void {
     }
   }
 
-  // Снаряды игрока
+  // Снаряды игрока (без shadowBlur — лёгкий полупрозрачный ореол + яркое ядро)
+  ctx.shadowBlur = 0;
   for (const b of bullets) {
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = b.color;
+    if (b.x < viewLeft || b.x > viewRight || b.y < viewTop || b.y > viewBottom) continue;
     ctx.fillStyle = b.color;
+    ctx.globalAlpha = 0.28;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r + 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = 1;
     ctx.beginPath();
     ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Снаряды врагов
+  ctx.lineCap = 'round';
   for (const eb of enemyBullets) {
+    if (eb.x < viewLeft || eb.x > viewRight || eb.y < viewTop || eb.y > viewBottom) continue;
     const bSpeed = Math.hypot(eb.vx, eb.vy);
     const bAngle = Math.atan2(eb.vy, eb.vx);
 
     if (eb.isExplosive) {
       const pulse = 1 + Math.sin(elapsed * 12) * 0.18;
-      ctx.shadowBlur = 18;
-      ctx.shadowColor = '#ff6600';
-      ctx.fillStyle = 'rgba(255, 102, 0, 0.25)';
+      ctx.fillStyle = 'rgba(255, 102, 0, 0.28)';
       ctx.beginPath();
-      ctx.arc(eb.x, eb.y, (eb.r + 4) * pulse, 0, Math.PI * 2);
+      ctx.arc(eb.x, eb.y, (eb.r + 5) * pulse, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#ff3b00';
@@ -3896,12 +3930,8 @@ function draw(): void {
     const tailX = eb.x - Math.cos(bAngle) * tailLen;
     const tailY = eb.y - Math.sin(bAngle) * tailLen;
 
-    ctx.save();
-    ctx.shadowBlur = 14;
-    ctx.shadowColor = eb.color;
     ctx.strokeStyle = eb.color;
     ctx.lineWidth = 3.5;
-    ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(tailX, tailY);
     ctx.lineTo(eb.x, eb.y);
@@ -3917,7 +3947,6 @@ function draw(): void {
     ctx.beginPath();
     ctx.arc(eb.x, eb.y, eb.r * 0.75, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
 
   // Молнии
@@ -3953,10 +3982,8 @@ function draw(): void {
 
       const bladeColor = isOc ? '#ff007f' : '#ff2a85';
       const coreColor = isOc ? '#ffd700' : '#ffffff';
-      const glowColor = isOc ? '#ff0055' : '#ff2a85';
 
-      ctx.shadowBlur = isOc ? 18 : 12;
-      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 0;
 
       // 1. Длинное кинжальное лезвие (стилет)
       // Верхняя грань лезвия (освещенная плазменная грань)
@@ -4099,22 +4126,22 @@ function draw(): void {
     drawShip(ctx, player.x, player.y, player.r, player.angle, player.skinId, player.color, player.isMoving);
   }
 
-  // Частицы и текст урона
+  // Частицы и текст урона (shadowBlur сброшен ДО цикла частиц!)
+  ctx.shadowBlur = 0;
   for (const p of particles) {
+    if (p.x < viewLeft || p.x > viewRight || p.y < viewTop || p.y > viewBottom) continue;
     ctx.globalAlpha = Math.max(0, p.life);
     ctx.fillStyle = p.color;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
   }
   ctx.globalAlpha = 1;
-  ctx.shadowBlur = 0;
 
+  ctx.textAlign = 'center';
   for (const ft of floatTexts) {
+    if (ft.x < viewLeft || ft.x > viewRight || ft.y < viewTop || ft.y > viewBottom) continue;
     ctx.globalAlpha = Math.max(0, ft.life);
     ctx.font = `800 ${ft.size}px 'Segoe UI', system-ui, sans-serif`;
     ctx.fillStyle = ft.color;
-    ctx.textAlign = 'center';
     ctx.fillText(ft.text, ft.x, ft.y);
   }
   ctx.globalAlpha = 1;
