@@ -45,6 +45,7 @@ canvas {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12px;
   pointer-events: none;
   z-index: 10;
   font-weight: 700;
@@ -58,8 +59,15 @@ canvas {
   gap: 6px;
 }
 
+#hud > .hud-col:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 44vw;
+}
+
 .hud-col-right {
   align-items: flex-end;
+  flex-shrink: 0;
 }
 
 .hud-row {
@@ -71,13 +79,29 @@ canvas {
 .hud-row-right {
   justify-content: flex-end;
   align-items: center;
+  flex-wrap: nowrap;
 }
 
 .hud-actions-row {
   gap: 6px;
   justify-content: flex-end;
   align-items: center;
+  flex-wrap: nowrap;
   margin-top: 2px;
+}
+
+@media (max-width: 960px) {
+  #hud > .hud-col:first-child {
+    max-width: none;
+  }
+  .hud-col-right {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .hud-row-right,
+  .hud-actions-row {
+    flex-wrap: wrap;
+  }
 }
 
 .pill {

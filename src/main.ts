@@ -170,6 +170,7 @@ const SFX_CONFIG: Record<SoundType, SfxSettings> = {
 };
 
 let isMuted = false;
+let isMusicMuted = false;
 let audioCtx: AudioContext | null = null;
 let sfxMasterOut: AudioNode | null = null;
 let bgmAudio: HTMLAudioElement | null = null;
@@ -193,7 +194,7 @@ function ensureBgmAudio(): HTMLAudioElement {
 function syncBgmPlayback(): void {
   if (!bgmUnlocked && !bgmAudio) return;
   const bgm = ensureBgmAudio();
-  if (isMuted) {
+  if (isMusicMuted) {
     if (!bgm.paused) bgm.pause();
     return;
   }
@@ -386,6 +387,7 @@ interface SaveData {
   };
   telemetry: TelemetryData;
   isMuted?: boolean;
+  isMusicMuted?: boolean;
 }
 
 interface Player {
@@ -603,6 +605,7 @@ try {
   save = defaultSave;
 }
 isMuted = !!save.isMuted;
+isMusicMuted = !!save.isMusicMuted;
 
 function saveGame(): void {
   localStorage.setItem('cyber_survivors_save', JSON.stringify(save));
@@ -612,26 +615,45 @@ function updateMuteButtons(): void {
   const muteHudBtn = document.getElementById('muteHudBtn');
   if (muteHudBtn) {
     muteHudBtn.innerHTML = isMuted ? '🔇' : '🔊';
-    muteHudBtn.title = isMuted ? 'Включить звук (M)' : 'Отключить звук (M)';
-    if (isMuted) {
-      muteHudBtn.classList.add('muted');
-    } else {
-      muteHudBtn.classList.remove('muted');
-    }
+    muteHudBtn.title = isMuted ? 'Включить звуковые эффекты (M)' : 'Отключить звуковые эффекты (M)';
+    muteHudBtn.classList.toggle('muted', isMuted);
+  }
+
+  const musicHudBtn = document.getElementById('musicHudBtn');
+  if (musicHudBtn) {
+    musicHudBtn.innerHTML = isMusicMuted ? '🎵✕' : '🎵';
+    musicHudBtn.title = isMusicMuted ? 'Включить музыку (N)' : 'Отключить музыку (N)';
+    musicHudBtn.classList.toggle('muted', isMusicMuted);
+    musicHudBtn.style.borderColor = isMusicMuted ? 'rgba(239, 68, 68, 0.45)' : 'rgba(168, 85, 247, 0.45)';
+    musicHudBtn.style.color = isMusicMuted ? '#f87171' : '#c084fc';
   }
 
   const muteMenuBtn = document.getElementById('muteMenuBtn');
   if (muteMenuBtn) {
-    muteMenuBtn.innerHTML = isMuted ? '🔇 ЗВУК: ВЫКЛ' : '🔊 ЗВУК: ВКЛ';
+    muteMenuBtn.innerHTML = isMuted ? '🔇 ЗВУКИ: ВЫКЛ' : '🔊 ЗВУКИ: ВКЛ';
     muteMenuBtn.style.borderColor = isMuted ? '#ef4444' : '#38bdf8';
     muteMenuBtn.style.color = isMuted ? '#f87171' : '#38bdf8';
   }
 
+  const musicMenuBtn = document.getElementById('musicMenuBtn');
+  if (musicMenuBtn) {
+    musicMenuBtn.innerHTML = isMusicMuted ? '🔇 МУЗЫКА: ВЫКЛ' : '🎵 МУЗЫКА: ВКЛ';
+    musicMenuBtn.style.borderColor = isMusicMuted ? '#ef4444' : '#a855f7';
+    musicMenuBtn.style.color = isMusicMuted ? '#f87171' : '#c084fc';
+  }
+
   const mutePauseBtn = document.getElementById('mutePauseBtn');
   if (mutePauseBtn) {
-    mutePauseBtn.innerHTML = isMuted ? '🔇 ЗВУК: ВЫКЛ' : '🔊 ЗВУК: ВКЛ';
+    mutePauseBtn.innerHTML = isMuted ? '🔇 ЗВУКИ: ВЫКЛ' : '🔊 ЗВУКИ: ВКЛ';
     mutePauseBtn.style.borderColor = isMuted ? '#ef4444' : '#38bdf8';
     mutePauseBtn.style.color = isMuted ? '#f87171' : '#38bdf8';
+  }
+
+  const musicPauseBtn = document.getElementById('musicPauseBtn');
+  if (musicPauseBtn) {
+    musicPauseBtn.innerHTML = isMusicMuted ? '🔇 МУЗЫКА: ВЫКЛ' : '🎵 МУЗЫКА: ВКЛ';
+    musicPauseBtn.style.borderColor = isMusicMuted ? '#ef4444' : '#a855f7';
+    musicPauseBtn.style.color = isMusicMuted ? '#f87171' : '#c084fc';
   }
 }
 
@@ -646,12 +668,19 @@ function toggleMute(): void {
       audioCtx.resume();
     }
   }
-  bgmUnlocked = true;
-  syncBgmPlayback();
   updateMuteButtons();
   if (!isMuted) {
     playSound('upgrade');
   }
+}
+
+function toggleMusicMute(): void {
+  isMusicMuted = !isMusicMuted;
+  save.isMusicMuted = isMusicMuted;
+  saveGame();
+  bgmUnlocked = true;
+  syncBgmPlayback();
+  updateMuteButtons();
 }
 
 // --- КЛАССЫ ГЕРОЕВ СО СКИНОМ ---
@@ -1380,6 +1409,8 @@ window.addEventListener('keydown', (e) => {
     triggerPlayerDeath();
   } else if (e.code === 'KeyM') {
     toggleMute();
+  } else if (e.code === 'KeyN') {
+    toggleMusicMute();
   } else if (e.code === 'KeyP' && e.shiftKey && state === 'PLAYING') {
     advancePhaseTest();
   } else if (e.code === 'KeyU' && e.shiftKey && state === 'PLAYING') {
@@ -5052,11 +5083,20 @@ boredomCloseBtn.onclick = closeBoredom;
 const muteHudBtn = document.getElementById('muteHudBtn');
 if (muteHudBtn) muteHudBtn.onclick = toggleMute;
 
+const musicHudBtn = document.getElementById('musicHudBtn');
+if (musicHudBtn) musicHudBtn.onclick = toggleMusicMute;
+
 const muteMenuBtn = document.getElementById('muteMenuBtn');
 if (muteMenuBtn) muteMenuBtn.onclick = toggleMute;
 
+const musicMenuBtn = document.getElementById('musicMenuBtn');
+if (musicMenuBtn) musicMenuBtn.onclick = toggleMusicMute;
+
 const mutePauseBtn = document.getElementById('mutePauseBtn');
 if (mutePauseBtn) mutePauseBtn.onclick = toggleMute;
+
+const musicPauseBtn = document.getElementById('musicPauseBtn');
+if (musicPauseBtn) musicPauseBtn.onclick = toggleMusicMute;
 
 const codexHudBtn = document.getElementById('codexHudBtn');
 if (codexHudBtn) codexHudBtn.onclick = openCodex;
