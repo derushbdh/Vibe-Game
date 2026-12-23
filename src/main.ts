@@ -149,24 +149,24 @@ interface SfxSettings {
   pitchJitter: number;
 }
 
-const SFX_MASTER_VOLUME = 0.60;
-const SFX_WARM_LOWPASS_HZ = 3600;
-const BGM_VOLUME_NORMAL = 0.18;
-const BGM_VOLUME_PAUSED = 0.08;
+const SFX_MASTER_VOLUME = 0.92;
+const SFX_WARM_LOWPASS_HZ = 5200;
+const BGM_VOLUME_NORMAL = 0.22;
+const BGM_VOLUME_PAUSED = 0.09;
 
 const SFX_CONFIG: Record<SoundType, SfxSettings> = {
-  blaster: { volume: 0.16, cooldownMs: 95, pitchJitter: 0.07 },
-  enemy_shoot: { volume: 0.11, cooldownMs: 140, pitchJitter: 0.07 },
-  lightning: { volume: 0.18, cooldownMs: 130, pitchJitter: 0.05 },
-  nova: { volume: 0.28, cooldownMs: 200, pitchJitter: 0.04 },
-  chakram: { volume: 0.18, cooldownMs: 120, pitchJitter: 0.06 },
-  explosion: { volume: 0.24, cooldownMs: 120, pitchJitter: 0.07 },
-  player_hit: { volume: 0.28, cooldownMs: 160, pitchJitter: 0.04 },
-  heal: { volume: 0.24, cooldownMs: 160, pitchJitter: 0.03 },
-  upgrade: { volume: 0.22, cooldownMs: 70, pitchJitter: 0.02 },
-  levelup: { volume: 0.28, cooldownMs: 300, pitchJitter: 0 },
-  boss_spawn: { volume: 0.38, cooldownMs: 500, pitchJitter: 0 },
-  game_over: { volume: 0.36, cooldownMs: 500, pitchJitter: 0 },
+  blaster: { volume: 0.34, cooldownMs: 90, pitchJitter: 0.07 },
+  enemy_shoot: { volume: 0.24, cooldownMs: 135, pitchJitter: 0.07 },
+  lightning: { volume: 0.36, cooldownMs: 125, pitchJitter: 0.05 },
+  nova: { volume: 0.52, cooldownMs: 190, pitchJitter: 0.04 },
+  chakram: { volume: 0.36, cooldownMs: 115, pitchJitter: 0.06 },
+  explosion: { volume: 0.48, cooldownMs: 115, pitchJitter: 0.07 },
+  player_hit: { volume: 0.55, cooldownMs: 150, pitchJitter: 0.04 },
+  heal: { volume: 0.48, cooldownMs: 150, pitchJitter: 0.03 },
+  upgrade: { volume: 0.44, cooldownMs: 70, pitchJitter: 0.02 },
+  levelup: { volume: 0.50, cooldownMs: 280, pitchJitter: 0 },
+  boss_spawn: { volume: 0.68, cooldownMs: 500, pitchJitter: 0 },
+  game_over: { volume: 0.64, cooldownMs: 500, pitchJitter: 0 },
 };
 
 let isMuted = false;
