@@ -162,7 +162,7 @@ const SFX_CONFIG: Record<SoundType, SfxSettings> = {
   chakram: { volume: 0.36, cooldownMs: 115, pitchJitter: 0.06 },
   explosion: { volume: 0.48, cooldownMs: 115, pitchJitter: 0.07 },
   player_hit: { volume: 0.55, cooldownMs: 150, pitchJitter: 0.04 },
-  heal: { volume: 0.48, cooldownMs: 150, pitchJitter: 0.03 },
+  heal: { volume: 0.34, cooldownMs: 180, pitchJitter: 0.03 },
   upgrade: { volume: 0.44, cooldownMs: 70, pitchJitter: 0.02 },
   levelup: { volume: 0.50, cooldownMs: 280, pitchJitter: 0 },
   boss_spawn: { volume: 0.68, cooldownMs: 500, pitchJitter: 0 },
