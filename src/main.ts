@@ -39,6 +39,10 @@ import {
   PHASE4_VICTORY_CR_BONUS,
   ENEMY_BASE_CONTACT_DAMAGE,
   PLAYER_IFRAMES_DURATION_SEC,
+  START_GRACE_SEC,
+  BOSS_ATTACK_RANGE,
+  BOSS_CATCHUP_DIST,
+  ENEMY_REPOSITION_DIST,
   CROWD_CRUSH_EXTRA_DAMAGE_MULT,
   ENEMY_DAMAGE_PHASE_SCALE,
   ENEMY_HP_PHASE_SCALE,
@@ -402,6 +406,7 @@ interface Enemy {
   gold: number;
   pushX: number;
   pushY: number;
+  hitFlash?: number;
   bladeCd?: number;
   shootCooldown?: number;
   bossTimer?: number;
@@ -1004,6 +1009,17 @@ function getRunSummaryBanner(title: string, mode: 'defeat' | 'surrender' | 'vict
   `;
 }
 
+let hangarExpanded = false;
+
+function syncHangarVisibility(): void {
+  const sec = document.getElementById('hangarSection');
+  const btn = document.getElementById('toggleHangarBtn');
+  if (sec) sec.style.display = hangarExpanded ? 'block' : 'none';
+  if (btn) {
+    btn.innerHTML = `${hangarExpanded ? '▲ СКРЫТЬ АНГАР' : '🛠 АНГАР'} (<span id="bankEl"><span class="coin">C</span> ${save.gold} CR</span>)`;
+  }
+}
+
 function renderMenu(banner: string | null = null): void {
   const lastRunBanner = document.getElementById('lastRunBanner')!;
   if (banner !== null) {
@@ -1016,7 +1032,8 @@ function renderMenu(banner: string | null = null): void {
     lastRunBanner.style.display = 'none';
     lastRunBanner.innerHTML = '';
   }
-  document.getElementById('bankEl')!.innerHTML = `БАНК: <span class="coin">C</span> ${save.gold} CR`;
+  if (save.gold > 0) hangarExpanded = true;
+  syncHangarVisibility();
 
   const cGrid = document.getElementById('classGrid')!;
   cGrid.innerHTML = '';
@@ -1145,6 +1162,7 @@ let bladePulseTimer = 4.0;
 let laserDamageTimer = 0;
 let phase4ArenaCenter = { x: 0, y: 0 };
 let phase4ArenaGraceTimer = 0;
+let startGraceTimer = 0;
 
 let player!: Player;
 let bullets: Bullet[] = [];
@@ -1442,6 +1460,8 @@ function startGame(isRetry = false): void {
   laserDamageTimer = 0;
   phase4ArenaCenter = { x: 0, y: 0 };
   phase4ArenaGraceTimer = 0;
+  startGraceTimer = START_GRACE_SEC;
+  player.invuln = Math.round(START_GRACE_SEC * 60);
 
   elapsed = 0;
   spawnTimer = ENEMY_SPAWN_INTERVAL / 1000;
@@ -1980,13 +2000,14 @@ function damageEnemy(e: Enemy, dmg: number): void {
     finalDmg = Math.max(3, Math.round(finalDmg * 0.85));
   }
   e.hp -= finalDmg;
+  e.hitFlash = e.type === 'boss' ? 8 : 4;
   const textColor = isCrit ? '#ff0033' : finalDmg > 25 ? '#ffea00' : '#ffffff';
   const textStr = isCrit ? `КРИТ! ${finalDmg}` : `${finalDmg}`;
   addFloatText(e.x, e.y - e.r, textStr, textColor, isCrit ? 18 : finalDmg > 25 ? 16 : 13);
 }
 
 function damagePlayer(dmg: number): boolean {
-  if (player.invuln > 0) return false;
+  if (player.invuln > 0 || startGraceTimer > 0) return false;
   player.hp -= dmg;
   player.invuln = Math.round(PLAYER_IFRAMES_DURATION_SEC * 60);
   playSound('player_hit');
@@ -2062,6 +2083,8 @@ function damagePlayer(dmg: number): boolean {
 function findNearestEnemy(fromX: number, fromY: number, excludeSet: Set<Enemy> | null = null): Enemy | null {
   let best: Enemy | null = null;
   let minDist = 700;
+  let nearestBoss: Enemy | null = null;
+  let minBossDist = BOSS_ATTACK_RANGE;
   for (const e of enemies) {
     if (excludeSet && excludeSet.has(e)) continue;
     const d = Math.hypot(e.x - fromX, e.y - fromY);
@@ -2069,6 +2092,14 @@ function findNearestEnemy(fromX: number, fromY: number, excludeSet: Set<Enemy> |
       minDist = d;
       best = e;
     }
+    if (e.type === 'boss' && d <= minBossDist) {
+      minBossDist = d;
+      nearestBoss = e;
+    }
+  }
+  // Приоритет огня по боссу внутри зоны поражения, если обычный враг не вплотную (< 115 px)
+  if (nearestBoss && minDist > 115) {
+    return nearestBoss;
   }
   return best;
 }
@@ -2140,6 +2171,9 @@ function updateHud(): void {
 function update(dt: number): void {
   if (state !== 'PLAYING') return;
   elapsed += dt / 60;
+  if (startGraceTimer > 0) {
+    startGraceTimer = Math.max(0, startGraceTimer - dt / 60);
+  }
   updateHud();
   if (player.invuln > 0) player.invuln -= dt;
   if (bossWarningTimer > 0) {
@@ -3055,6 +3089,10 @@ function update(dt: number): void {
     }
 
     // Поведение и передвижение врагов
+    if (e.hitFlash && e.hitFlash > 0) {
+      e.hitFlash = Math.max(0, e.hitFlash - dt);
+    }
+
     const phaseSpeedMult = (currentPhase === 'PHASE_3_ESCALATION' || currentPhase === 'PHASE_4_DUAL_BOSS' || currentPhase === 'PHASE_4_EXTRACTION')
       ? PHASE3_ENEMY_SPEED_SCALE
       : 1.0;
@@ -3250,6 +3288,20 @@ function update(dt: number): void {
           e.specialTimer = isEnraged ? 130 : 200;
         }
       }
+
+      // Механика сближения босса: не позволяет боссу остаться навсегда вне экрана при беге по кругу
+      if (distToPlayer > 1250) {
+        const warpAngle = Math.atan2(e.y - player.y, e.x - player.x);
+        e.x = player.x + Math.cos(warpAngle) * 560;
+        e.y = player.y + Math.sin(warpAngle) * 560;
+        novaWaves.push({ x: e.x, y: e.y, r: 10, maxR: 110 });
+        addFloatText(e.x, e.y - e.r - 22, '⚡ БОСС ПРИБЛИЖАЕТСЯ!', e.color, 18);
+      } else if (distToPlayer > BOSS_CATCHUP_DIST) {
+        moveSpeed = Math.max(moveSpeed, player.speed * 1.38);
+        if (Math.random() < 0.35) {
+          addParticles(e.x, e.y, e.color, 1, 2.2);
+        }
+      }
     } else if (e.type === 'shooter') {
       if (distToPlayer < 200) {
         moveAngle = aimAngle + Math.PI;
@@ -3300,6 +3352,14 @@ function update(dt: number): void {
       e.y += (Math.sin(moveAngle) * moveSpeed + e.pushY) * dt;
       e.pushX *= Math.pow(0.85, dt);
       e.pushY *= Math.pow(0.85, dt);
+
+      // Подтягиваем сильно отставших обычных врагов к краю экрана, чтобы бег по периметру не оставлял пустую арену
+      if (e.type !== 'boss' && distToPlayer > ENEMY_REPOSITION_DIST) {
+        const repDist = Math.max(W, H) * 0.56 + 40;
+        const repAngle = Math.random() * Math.PI * 2;
+        e.x = player.x + Math.cos(repAngle) * repDist;
+        e.y = player.y + Math.sin(repAngle) * repDist;
+      }
     }
 
     if (distToPlayer < e.r + player.r) {
@@ -3706,15 +3766,17 @@ function draw(): void {
   }
 
   // Враги
+  const activeBosses = enemies.filter((e) => e.type === 'boss');
   for (const e of enemies) {
     const isBoss = e.type === 'boss';
     if (!isBoss && (e.x + e.r < viewLeft || e.x - e.r > viewRight || e.y + e.r < viewTop || e.y - e.r > viewBottom)) {
       continue;
     }
+    const isFlashing = Boolean(e.hitFlash && e.hitFlash > 0);
     ctx.shadowBlur = isBoss ? 12 : 0;
-    if (isBoss) ctx.shadowColor = e.color;
-    ctx.strokeStyle = e.color;
-    ctx.lineWidth = isBoss ? 4 : 3;
+    if (isBoss) ctx.shadowColor = isFlashing ? '#ffffff' : e.color;
+    ctx.strokeStyle = isFlashing ? '#ffffff' : e.color;
+    ctx.lineWidth = isBoss ? (isFlashing ? 5.5 : 4) : 3;
     ctx.beginPath();
     for (let k = 0; k < e.sides; k++) {
       const a = (k * Math.PI * 2) / e.sides + elapsed * 1.5;
@@ -3724,6 +3786,10 @@ function draw(): void {
       else ctx.lineTo(px, py);
     }
     ctx.closePath();
+    if (isBoss && isFlashing) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.fill();
+    }
     ctx.stroke();
     if (isBoss) ctx.shadowBlur = 0;
 
@@ -3866,6 +3932,55 @@ function draw(): void {
         ctx.arc(e.x, e.y, 7, 0, Math.PI * 2);
         ctx.fill();
       }
+
+      // Индикатор захвата цели на боссе (показывает, достают ли атаки игрока)
+      const distToBoss = Math.hypot(e.x - player.x, e.y - player.y);
+      const inBossFireRange = distToBoss <= BOSS_ATTACK_RANGE;
+      ctx.save();
+      if (inBossFireRange) {
+        ctx.strokeStyle = 'rgba(0, 255, 204, 0.32)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(player.x, player.y);
+        ctx.lineTo(e.x, e.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const br = e.r + 17;
+        const corner = 11;
+        ctx.strokeStyle = '#00ffcc';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        // Левый верхний
+        ctx.moveTo(e.x - br, e.y - br + corner);
+        ctx.lineTo(e.x - br, e.y - br);
+        ctx.lineTo(e.x - br + corner, e.y - br);
+        // Правый верхний
+        ctx.moveTo(e.x + br - corner, e.y - br);
+        ctx.lineTo(e.x + br, e.y - br);
+        ctx.lineTo(e.x + br, e.y - br + corner);
+        // Правый нижний
+        ctx.moveTo(e.x + br, e.y + br - corner);
+        ctx.lineTo(e.x + br, e.y + br);
+        ctx.lineTo(e.x + br - corner, e.y + br);
+        // Левый нижний
+        ctx.moveTo(e.x - br + corner, e.y + br);
+        ctx.lineTo(e.x - br, e.y + br);
+        ctx.lineTo(e.x - br, e.y + br - corner);
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.font = "800 11px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillStyle = '#00ffcc';
+        ctx.fillText('🎯 В ЗОНЕ ОГНЯ', e.x, e.y - e.r - 18);
+      } else {
+        ctx.textAlign = 'center';
+        ctx.font = "800 11px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText('⚠ ПРИБЛИЗЬТЕСЬ ДЛЯ АТАКИ', e.x, e.y - e.r - 18);
+      }
+      ctx.restore();
     }
 
     if (e.hp < e.maxHp || e.type === 'boss') {
@@ -4121,6 +4236,39 @@ function draw(): void {
     }
   }
 
+  // Тактический радиус авто-огня по боссу (виден, пока на арене есть босс)
+  if (activeBosses.length > 0) {
+    const anyBossInRange = activeBosses.some((b) => Math.hypot(b.x - player.x, b.y - player.y) <= BOSS_ATTACK_RANGE);
+    ctx.save();
+    ctx.strokeStyle = anyBossInRange ? 'rgba(0, 255, 204, 0.28)' : 'rgba(251, 191, 36, 0.24)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, BOSS_ATTACK_RANGE, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Стартовый защитный щит (4 сек при входе в сектор)
+  if (startGraceTimer > 0) {
+    ctx.save();
+    const shieldPulse = 1 + Math.sin(elapsed * 12) * 0.08;
+    ctx.strokeStyle = 'rgba(0, 255, 204, 0.85)';
+    ctx.fillStyle = 'rgba(0, 255, 204, 0.12)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, (player.r + 13) * shieldPulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = "800 11px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = '#00ffcc';
+    ctx.fillText(`🛡 ЩИТ ${Math.ceil(startGraceTimer)}с`, player.x, player.y + player.r + 28);
+    ctx.restore();
+  }
+
   // Игрок (корабль со скином)
   if (Math.floor(player.invuln) % 4 < 3) {
     drawShip(ctx, player.x, player.y, player.r, player.angle, player.skinId, player.color, player.isMoving);
@@ -4203,24 +4351,82 @@ function draw(): void {
     ctx.restore();
   }
 
+  // Указатели направления на боссов за пределами экрана
+  for (const boss of activeBosses) {
+    const isOffScreen =
+      boss.x < viewLeft + 30 ||
+      boss.x > viewRight - 30 ||
+      boss.y < viewTop + 30 ||
+      boss.y > viewBottom - 30;
+    if (!isOffScreen) continue;
+
+    const dx = boss.x - player.x;
+    const dy = boss.y - player.y;
+    const dist = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx);
+    const pad = 52;
+    const maxX = W / 2 - pad;
+    const maxY = H / 2 - pad - 24;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const scaleX = Math.abs(cos) > 0.001 ? maxX / Math.abs(cos) : Infinity;
+    const scaleY = Math.abs(sin) > 0.001 ? maxY / Math.abs(sin) : Infinity;
+    const edgeDist = Math.min(scaleX, scaleY);
+    const ix = W / 2 + cos * edgeDist;
+    const iy = H / 2 + sin * edgeDist;
+
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.rotate(angle);
+    ctx.fillStyle = boss.color;
+    ctx.shadowColor = boss.color;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(16, 0);
+    ctx.lineTo(-10, -9);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-10, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = "800 11px 'Segoe UI', system-ui, sans-serif";
+    const label = `⚠ БОСС · ${Math.round(dist)}м`;
+    const lw = ctx.measureText(label).width + 12;
+    const lx = Math.max(lw / 2 + 8, Math.min(W - lw / 2 - 8, ix));
+    const ly = iy > H - 64 ? iy - 22 : iy + 22;
+    ctx.fillStyle = 'rgba(8, 10, 18, 0.88)';
+    ctx.fillRect(lx - lw / 2, ly - 11, lw, 16);
+    ctx.strokeStyle = boss.color;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(lx - lw / 2, ly - 11, lw, 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, lx, ly + 1);
+    ctx.restore();
+  }
+
   // Стеки полосок здоровья боссов сверху экрана
-  const activeBosses = enemies.filter((e) => e.type === 'boss');
   activeBosses.forEach((boss, idx) => {
     const isEnraged = boss.hp < boss.maxHp * PHASE2_BOSS_ENRAGE_HP_RATIO;
     const bKind = boss.bossType || 'dreadnought';
-    const barW = Math.min(460, W * 0.6);
+    const bossDist = Math.hypot(boss.x - player.x, boss.y - player.y);
+    const inFireRange = bossDist <= BOSS_ATTACK_RANGE;
+    const barW = Math.min(540, W * 0.72);
     const barH = 14;
     const barX = (W - barW) / 2;
-    const barY = 56 + idx * 42;
+    const barY = 56 + idx * 44;
 
     const themeColor = bKind === 'archon' ? '#b829ff' : bKind === 'singularity' ? '#ff6600' : '#ff0055';
     const enragedColor = bKind === 'archon' ? '#ff00ff' : bKind === 'singularity' ? '#ffea00' : '#ff0033';
     const activeColor = isEnraged ? enragedColor : themeColor;
+    const isFlashing = Boolean(boss.hitFlash && boss.hitFlash > 0);
 
-    ctx.fillStyle = 'rgba(8, 10, 18, 0.9)';
+    ctx.fillStyle = 'rgba(8, 10, 18, 0.92)';
     ctx.fillRect(barX - 8, barY - 24, barW + 16, barH + 32);
-    ctx.strokeStyle = activeColor;
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = isFlashing ? '#ffffff' : activeColor;
+    ctx.lineWidth = isFlashing ? 2.4 : 1.8;
     ctx.strokeRect(barX - 8, barY - 24, barW + 16, barH + 32);
 
     ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
@@ -4233,7 +4439,17 @@ function draw(): void {
       barY - 8
     );
 
+    ctx.textAlign = 'center';
+    ctx.font = "800 11px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = inFireRange ? '#00ffcc' : '#fbbf24';
+    ctx.fillText(
+      inFireRange ? '🎯 В ЗОНЕ ОГНЯ' : `⚠ ДАЛЕКО (${Math.round(bossDist)}м) — ПРИБЛИЗЬТЕСЬ`,
+      barX + barW / 2,
+      barY - 8
+    );
+
     ctx.textAlign = 'right';
+    ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
     ctx.fillStyle = '#ffffff';
     const bossMaxHp = Math.round(boss.maxHp);
     const bossCurHp = Math.min(bossMaxHp, Math.max(0, Math.ceil(boss.hp)));
@@ -4243,7 +4459,7 @@ function draw(): void {
     ctx.fillRect(barX, barY, barW, barH);
 
     const fillW = barW * Math.max(0, Math.min(1, boss.hp / boss.maxHp));
-    ctx.fillStyle = activeColor;
+    ctx.fillStyle = isFlashing ? '#ffffff' : activeColor;
     ctx.shadowBlur = 10;
     ctx.shadowColor = activeColor;
     ctx.fillRect(barX, barY, fillW, barH);
@@ -4325,6 +4541,30 @@ function draw(): void {
       ctx.fillText(`ЛАЗЕРНЫЙ ПЕРИМЕТР • КРИТИЧЕСКИЙ УРОН (-${PHASE4_BORDER_DPS} HP/СЕК)`, W / 2, warnY + 39);
     }
 
+    ctx.restore();
+  }
+
+  // Стартовая ненавязчивая подсказка управления внизу экрана в первые 7 секунд боя
+  if (state === 'PLAYING' && elapsed < 7.0) {
+    const hintAlpha = elapsed > 5.5 ? Math.max(0, (7.0 - elapsed) / 1.5) : 0.92;
+    ctx.save();
+    ctx.globalAlpha = hintAlpha;
+    const hintText =
+      startGraceTimer > 0
+        ? `WASD / Стрелки / Мышь — движение  •  Стрельба авто  •  🛡 Щит ${Math.ceil(startGraceTimer)}с`
+        : 'WASD / Стрелки / Мышь — движение  •  Стрельба авто  •  ESC — пауза  •  L — кодекс';
+    ctx.font = "700 12px 'Segoe UI', system-ui, sans-serif";
+    const tw = ctx.measureText(hintText).width + 28;
+    const hx = (W - tw) / 2;
+    const hy = H - 50;
+    ctx.fillStyle = 'rgba(8, 12, 22, 0.88)';
+    ctx.fillRect(hx, hy, tw, 28);
+    ctx.strokeStyle = 'rgba(0, 255, 204, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(hx, hy, tw, 28);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(hintText, W / 2, hy + 18);
     ctx.restore();
   }
 
@@ -4516,6 +4756,14 @@ function loop(now: number): void {
 // Привязка кнопок интерфейса
 document.getElementById('startBtn')!.onclick = () => startGame(false);
 
+const toggleHangarBtn = document.getElementById('toggleHangarBtn');
+if (toggleHangarBtn) {
+  toggleHangarBtn.onclick = () => {
+    hangarExpanded = !hangarExpanded;
+    syncHangarVisibility();
+  };
+}
+
 const retryBtn = document.getElementById('retryBtn');
 if (retryBtn) {
   retryBtn.onclick = () => {
@@ -4531,6 +4779,7 @@ if (toHangarBtn) {
     const gameOverModal = document.getElementById('gameOverModal');
     if (gameOverModal) gameOverModal.style.display = 'none';
     state = 'MENU';
+    hangarExpanded = true;
     renderMenu();
     document.getElementById('menuModal')!.style.display = 'flex';
   };
@@ -4551,6 +4800,7 @@ if (vicHangarBtn) {
     const victoryModal = document.getElementById('victoryModal');
     if (victoryModal) victoryModal.style.display = 'none';
     state = 'MENU';
+    hangarExpanded = true;
     renderMenu();
     document.getElementById('menuModal')!.style.display = 'flex';
   };

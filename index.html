@@ -80,33 +80,39 @@
     <!-- Меню / Ангар -->
     <div class="modal" id="menuModal">
       <div class="box">
-        <h1>CYBER SURVIVORS</h1>
+        <h1 style="margin-bottom: 6px;">CYBER SURVIVORS</h1>
+        <div style="background: rgba(0, 255, 204, 0.07); border: 1px solid rgba(0, 255, 204, 0.3); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.5; color: #e2e8f0;">
+          <div><b style="color: #00ffcc;">🎯 Цель:</b> пройдите 4 фазы, победите боссов и удержите зону эвакуации.</div>
+          <div><b style="color: #38bdf8;">🕹 Управление:</b> <kbd>W A S D</kbd> / <kbd>Стрелки</kbd> / Мышь &nbsp;•&nbsp; <b>Оружие стреляет автоматически</b></div>
+        </div>
         <div id="lastRunBanner" class="last-run-banner-wrap"></div>
-        <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 14px;">
-          <button class="btn-rules" id="rulesBtn">📖 ПРАВИЛА ИГРЫ</button>
-          <button class="btn-rules" id="codexMenuBtn" style="border-color: #ffd700; color: #ffd700; background: rgba(255, 215, 0, 0.08);">📜 ЛЕГЕНДА ОРУЖИЯ (L)</button>
-        </div>
-        <div style="font-size: 20px; font-weight: 800; color: #ffd700; margin-bottom: 14px;" id="bankEl">
-          БАНК: <span class="coin">C</span> 0 CR
-        </div>
 
-        <div style="text-align: left; font-weight: 700; margin-bottom: 8px; color: #00ffcc;">
-          1. ВЫБЕРИ КОРПУС ГЕРОЯ:
-        </div>
-        <div class="grid-3" id="classGrid"></div>
-
-        <div style="text-align: left; font-weight: 700; margin-bottom: 8px; color: #b829ff;">
-          2. МЕТА-ПРОКАЧКА В АНГАРЕ (НАВСЕГДА):
-        </div>
-        <div class="grid-3" id="metaGrid"></div>
-
-        <div style="display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin-top: 10px;">
-          <button class="btn-main" id="startBtn">НАЧАТЬ ЗАБЕГ</button>
+        <div style="display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin-bottom: 12px;">
+          <button class="btn-main" id="startBtn">▶ НАЧАТЬ ЗАБЕГ</button>
           <button class="btn-hardcore locked" id="hardcoreBtn">🔒 ХАРДКОР (НУЖЕН 15 УР)</button>
-          <button class="btn-sec" id="muteMenuBtn" style="border-color: #38bdf8; color: #38bdf8;" title="Включить / Выключить звук (M)">🔊 ЗВУК: ВКЛ</button>
-          <button class="btn-sec" id="telemetryBtn" style="border-color: #a855f7; color: #c084fc;">📊 ТЕЛЕМЕТРИЯ</button>
         </div>
-        <div style="margin-top: 12px; font-size: 11px; color: #64748b;">
+
+        <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 12px;">
+          <button class="btn-rules" id="toggleHangarBtn" style="border-color: #b829ff; color: #d8b4fe; background: rgba(184, 41, 255, 0.12);">🛠 АНГАР (<span id="bankEl"><span class="coin">C</span> 0 CR</span>)</button>
+          <button class="btn-rules" id="rulesBtn">📖 ПРАВИЛА ИГРЫ</button>
+          <button class="btn-rules" id="codexMenuBtn" style="border-color: #ffd700; color: #ffd700; background: rgba(255, 215, 0, 0.08);">📜 АРСЕНАЛ (L)</button>
+          <button class="btn-sec" id="muteMenuBtn" style="border-color: #38bdf8; color: #38bdf8; padding: 8px 14px; font-size: 12px;" title="Включить / Выключить звук (M)">🔊 ЗВУК: ВКЛ</button>
+          <button class="btn-sec" id="telemetryBtn" style="border-color: #a855f7; color: #c084fc; padding: 8px 14px; font-size: 12px;">📊 ТЕЛЕМЕТРИЯ</button>
+        </div>
+
+        <div id="hangarSection" style="display: none; border-top: 1px solid rgba(148, 163, 184, 0.2); padding-top: 12px; margin-top: 4px;">
+          <div style="text-align: left; font-weight: 700; margin-bottom: 8px; color: #00ffcc;">
+            1. ВЫБЕРИ КОРПУС ГЕРОЯ:
+          </div>
+          <div class="grid-3" id="classGrid"></div>
+
+          <div style="text-align: left; font-weight: 700; margin-bottom: 8px; color: #b829ff;">
+            2. МЕТА-ПРОКАЧКА В АНГАРЕ (НАВСЕГДА):
+          </div>
+          <div class="grid-3" id="metaGrid"></div>
+        </div>
+
+        <div style="margin-top: 10px; font-size: 11px; color: #64748b;">
           Игра собирает обезличенную статистику забегов (Яндекс Метрика) без персональных данных для улучшения баланса.
         </div>
       </div>
