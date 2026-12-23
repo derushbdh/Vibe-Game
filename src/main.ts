@@ -149,47 +149,85 @@ interface SfxSettings {
   pitchJitter: number;
 }
 
-const SFX_MASTER_VOLUME = 0.72;
+const SFX_MASTER_VOLUME = 0.60;
+const SFX_WARM_LOWPASS_HZ = 3600;
+const BGM_VOLUME_NORMAL = 0.18;
+const BGM_VOLUME_PAUSED = 0.08;
+
 const SFX_CONFIG: Record<SoundType, SfxSettings> = {
-  blaster: { volume: 0.24, cooldownMs: 85, pitchJitter: 0.08 },
-  enemy_shoot: { volume: 0.16, cooldownMs: 130, pitchJitter: 0.08 },
-  lightning: { volume: 0.30, cooldownMs: 110, pitchJitter: 0.06 },
-  nova: { volume: 0.42, cooldownMs: 180, pitchJitter: 0.04 },
-  chakram: { volume: 0.26, cooldownMs: 110, pitchJitter: 0.07 },
-  explosion: { volume: 0.36, cooldownMs: 110, pitchJitter: 0.08 },
-  player_hit: { volume: 0.45, cooldownMs: 140, pitchJitter: 0.04 },
-  heal: { volume: 0.38, cooldownMs: 140, pitchJitter: 0.03 },
-  upgrade: { volume: 0.42, cooldownMs: 60, pitchJitter: 0.02 },
-  levelup: { volume: 0.55, cooldownMs: 250, pitchJitter: 0 },
-  boss_spawn: { volume: 0.62, cooldownMs: 500, pitchJitter: 0 },
-  game_over: { volume: 0.58, cooldownMs: 500, pitchJitter: 0 },
+  blaster: { volume: 0.16, cooldownMs: 95, pitchJitter: 0.07 },
+  enemy_shoot: { volume: 0.11, cooldownMs: 140, pitchJitter: 0.07 },
+  lightning: { volume: 0.18, cooldownMs: 130, pitchJitter: 0.05 },
+  nova: { volume: 0.28, cooldownMs: 200, pitchJitter: 0.04 },
+  chakram: { volume: 0.18, cooldownMs: 120, pitchJitter: 0.06 },
+  explosion: { volume: 0.24, cooldownMs: 120, pitchJitter: 0.07 },
+  player_hit: { volume: 0.28, cooldownMs: 160, pitchJitter: 0.04 },
+  heal: { volume: 0.24, cooldownMs: 160, pitchJitter: 0.03 },
+  upgrade: { volume: 0.22, cooldownMs: 70, pitchJitter: 0.02 },
+  levelup: { volume: 0.28, cooldownMs: 300, pitchJitter: 0 },
+  boss_spawn: { volume: 0.38, cooldownMs: 500, pitchJitter: 0 },
+  game_over: { volume: 0.36, cooldownMs: 500, pitchJitter: 0 },
 };
 
 let isMuted = false;
 let audioCtx: AudioContext | null = null;
 let sfxMasterOut: AudioNode | null = null;
+let bgmAudio: HTMLAudioElement | null = null;
+let bgmUnlocked = false;
 const sfxRawCache = new Map<SoundType, ArrayBuffer>();
 const sfxBuffers = new Map<SoundType, AudioBuffer>();
 const sfxDecoding = new Set<SoundType>();
 const sfxLastPlayedAt = new Map<SoundType, number>();
 let sfxPrefetchStarted = false;
 
+function ensureBgmAudio(): HTMLAudioElement {
+  if (!bgmAudio) {
+    bgmAudio = new Audio('./sfx/bgm.mp3');
+    bgmAudio.loop = true;
+    bgmAudio.preload = 'auto';
+    bgmAudio.volume = BGM_VOLUME_NORMAL;
+  }
+  return bgmAudio;
+}
+
+function syncBgmPlayback(): void {
+  if (!bgmUnlocked && !bgmAudio) return;
+  const bgm = ensureBgmAudio();
+  if (isMuted) {
+    if (!bgm.paused) bgm.pause();
+    return;
+  }
+  bgm.volume = state === 'PAUSED' ? BGM_VOLUME_PAUSED : BGM_VOLUME_NORMAL;
+  if (bgm.paused && bgmUnlocked) {
+    void bgm.play().catch(() => {
+      // Политика автоплея браузера — запустится на следующем клике
+    });
+  }
+}
+
 function ensureAudioContext(): AudioContext | null {
   try {
     if (!audioCtx) {
       audioCtx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      // Тёплый low-pass фильтр убирает резкие высокочастотные пики, чтобы звуки не били по ушам
+      const warmFilter = audioCtx.createBiquadFilter();
+      warmFilter.type = 'lowpass';
+      warmFilter.frequency.value = SFX_WARM_LOWPASS_HZ;
+      warmFilter.Q.value = 0.5;
+
       const compressor = audioCtx.createDynamicsCompressor();
-      compressor.threshold.value = -16;
-      compressor.knee.value = 18;
-      compressor.ratio.value = 4;
-      compressor.attack.value = 0.004;
-      compressor.release.value = 0.14;
+      compressor.threshold.value = -20;
+      compressor.knee.value = 22;
+      compressor.ratio.value = 5;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.16;
 
       const masterGain = audioCtx.createGain();
       masterGain.gain.value = SFX_MASTER_VOLUME;
+      warmFilter.connect(compressor);
       compressor.connect(masterGain);
       masterGain.connect(audioCtx.destination);
-      sfxMasterOut = compressor;
+      sfxMasterOut = warmFilter;
     }
     if (audioCtx.state === 'suspended') {
       void audioCtx.resume();
@@ -239,11 +277,14 @@ function preloadSfxFiles(): void {
 }
 
 function warmUpAudioOnGesture(): void {
+  bgmUnlocked = true;
   const ctx = ensureAudioContext();
-  if (!ctx) return;
-  for (const type of sfxRawCache.keys()) {
-    decodeSfxBuffer(type, ctx);
+  if (ctx) {
+    for (const type of sfxRawCache.keys()) {
+      decodeSfxBuffer(type, ctx);
+    }
   }
+  syncBgmPlayback();
 }
 
 preloadSfxFiles();
@@ -605,6 +646,8 @@ function toggleMute(): void {
       audioCtx.resume();
     }
   }
+  bgmUnlocked = true;
+  syncBgmPlayback();
   updateMuteButtons();
   if (!isMuted) {
     playSound('upgrade');
@@ -1179,6 +1222,7 @@ function togglePause(paused: boolean): void {
   const pauseModal = document.getElementById('pauseModal');
   if (paused && state === 'PLAYING') {
     state = 'PAUSED';
+    syncBgmPlayback();
     joy.active = false;
     joy.dx = joy.dy = 0;
     pauseBoredom();
@@ -1187,6 +1231,7 @@ function togglePause(paused: boolean): void {
     if (pauseModal) pauseModal.style.display = 'flex';
   } else if (!paused && state === 'PAUSED') {
     state = 'PLAYING';
+    syncBgmPlayback();
     lastTime = performance.now();
     resumeBoredom();
     if (boredomBtn) boredomBtn.style.pointerEvents = 'auto';
@@ -1451,6 +1496,8 @@ function startGame(isRetry = false): void {
   phase4ArenaGraceTimer = 0;
   startGraceTimer = START_GRACE_SEC;
   player.invuln = Math.round(START_GRACE_SEC * 60);
+  bgmUnlocked = true;
+  syncBgmPlayback();
 
   elapsed = 0;
   spawnTimer = ENEMY_SPAWN_INTERVAL / 1000;
