@@ -128,7 +128,7 @@ interface SkillInfo {
   icon: string;
 }
 
-// --- СИНТЕЗАТОР ЗВУКОВ (WEB AUDIO API БЕЗ ВНЕШНИХ ФАЙЛОВ) ---
+// --- АУДИО-СИСТЕМА (СЭМПЛЫ ELEVENLABS + МЯГКИЙ КОМПРЕССОР И АНТИ-СПАМ) ---
 type SoundType =
   | 'levelup'
   | 'upgrade'
@@ -143,181 +143,170 @@ type SoundType =
   | 'boss_spawn'
   | 'game_over';
 
+interface SfxSettings {
+  volume: number;
+  cooldownMs: number;
+  pitchJitter: number;
+}
+
+const SFX_MASTER_VOLUME = 0.72;
+const SFX_CONFIG: Record<SoundType, SfxSettings> = {
+  blaster: { volume: 0.24, cooldownMs: 85, pitchJitter: 0.08 },
+  enemy_shoot: { volume: 0.16, cooldownMs: 130, pitchJitter: 0.08 },
+  lightning: { volume: 0.30, cooldownMs: 110, pitchJitter: 0.06 },
+  nova: { volume: 0.42, cooldownMs: 180, pitchJitter: 0.04 },
+  chakram: { volume: 0.26, cooldownMs: 110, pitchJitter: 0.07 },
+  explosion: { volume: 0.36, cooldownMs: 110, pitchJitter: 0.08 },
+  player_hit: { volume: 0.45, cooldownMs: 140, pitchJitter: 0.04 },
+  heal: { volume: 0.38, cooldownMs: 140, pitchJitter: 0.03 },
+  upgrade: { volume: 0.42, cooldownMs: 60, pitchJitter: 0.02 },
+  levelup: { volume: 0.55, cooldownMs: 250, pitchJitter: 0 },
+  boss_spawn: { volume: 0.62, cooldownMs: 500, pitchJitter: 0 },
+  game_over: { volume: 0.58, cooldownMs: 500, pitchJitter: 0 },
+};
+
 let isMuted = false;
 let audioCtx: AudioContext | null = null;
-function playSound(type: SoundType): void {
-  if (isMuted) return;
+let sfxMasterOut: AudioNode | null = null;
+const sfxRawCache = new Map<SoundType, ArrayBuffer>();
+const sfxBuffers = new Map<SoundType, AudioBuffer>();
+const sfxDecoding = new Set<SoundType>();
+const sfxLastPlayedAt = new Map<SoundType, number>();
+let sfxPrefetchStarted = false;
+
+function ensureAudioContext(): AudioContext | null {
   try {
     if (!audioCtx) {
       audioCtx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      const compressor = audioCtx.createDynamicsCompressor();
+      compressor.threshold.value = -16;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.004;
+      compressor.release.value = 0.14;
+
+      const masterGain = audioCtx.createGain();
+      masterGain.gain.value = SFX_MASTER_VOLUME;
+      compressor.connect(masterGain);
+      masterGain.connect(audioCtx.destination);
+      sfxMasterOut = compressor;
     }
     if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
+      void audioCtx.resume();
     }
-    const now = audioCtx.currentTime;
+    return audioCtx;
+  } catch {
+    return null;
+  }
+}
 
-    if (type === 'levelup') {
-      // Мажорный перелив победы (C5 -> E5 -> G5 -> C6)
-      const freqs = [523.25, 659.25, 783.99, 1046.5];
-      freqs.forEach((freq, idx) => {
-        const osc = audioCtx!.createOscillator();
-        const gain = audioCtx!.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.07);
-        gain.gain.setValueAtTime(0.16, now + idx * 0.07);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.32);
-        osc.connect(gain);
-        gain.connect(audioCtx!.destination);
-        osc.start(now + idx * 0.07);
-        osc.stop(now + idx * 0.07 + 0.35);
+function decodeSfxBuffer(type: SoundType, ctx: AudioContext): void {
+  if (sfxBuffers.has(type) || sfxDecoding.has(type)) return;
+  const raw = sfxRawCache.get(type);
+  if (!raw) return;
+  sfxDecoding.add(type);
+  ctx
+    .decodeAudioData(raw.slice(0))
+    .then((decoded) => {
+      sfxBuffers.set(type, decoded);
+    })
+    .catch(() => {
+      // Игнорируем ошибку декодирования, сработает мягкий fallback
+    })
+    .finally(() => {
+      sfxDecoding.delete(type);
+    });
+}
+
+function preloadSfxFiles(): void {
+  if (sfxPrefetchStarted) return;
+  sfxPrefetchStarted = true;
+  const soundTypes = Object.keys(SFX_CONFIG) as SoundType[];
+  for (const type of soundTypes) {
+    fetch(`./sfx/${type}.mp3`)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => {
+        if (!buf) return;
+        sfxRawCache.set(type, buf);
+        if (audioCtx) {
+          decodeSfxBuffer(type, audioCtx);
+        }
+      })
+      .catch(() => {
+        // Офлайн или ошибка загрузки — игра продолжит работать без ошибок
       });
-    } else if (type === 'upgrade') {
-      // Сочный футуристический щелчок подтверждения
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, now);
-      osc.frequency.exponentialRampToValueAtTime(1400, now + 0.12);
-      gain.gain.setValueAtTime(0.2, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.15);
-    } else if (type === 'blaster') {
-      // Классический аркадный лазерный выстрел
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(620, now);
-      osc.frequency.exponentialRampToValueAtTime(140, now + 0.08);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.08);
-    } else if (type === 'lightning') {
-      // Высоковольтный треск цепной молнии
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(750, now);
-      osc.frequency.linearRampToValueAtTime(280, now + 0.06);
-      osc.frequency.linearRampToValueAtTime(900, now + 0.11);
-      gain.gain.setValueAtTime(0.09, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.12);
-    } else if (type === 'nova') {
-      // Низкочастотный резонансный импульс сверхновой
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.exponentialRampToValueAtTime(40, now + 0.28);
-      gain.gain.setValueAtTime(0.25, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.29);
-    } else if (type === 'chakram') {
-      // Звенящий вибрирующий свист рикошет-диска
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(420, now);
-      osc.frequency.exponentialRampToValueAtTime(880, now + 0.09);
-      gain.gain.setValueAtTime(0.1, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.1);
-    } else if (type === 'enemy_shoot') {
-      // Чужеродный плазменный плевок врага
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(340, now);
-      osc.frequency.exponentialRampToValueAtTime(110, now + 0.09);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.1);
-    } else if (type === 'player_hit') {
-      // Предупреждающий плотный удар по корпусу
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(170, now);
-      osc.frequency.exponentialRampToValueAtTime(45, now + 0.15);
-      gain.gain.setValueAtTime(0.2, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.16);
-    } else if (type === 'heal') {
-      // Гармоничный двухнотный перелив исцеления
-      [659.25, 987.77].forEach((freq, idx) => {
-        const osc = audioCtx!.createOscillator();
-        const gain = audioCtx!.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-        gain.gain.setValueAtTime(0.12, now + idx * 0.08);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.18);
-        osc.connect(gain);
-        gain.connect(audioCtx!.destination);
-        osc.start(now + idx * 0.08);
-        osc.stop(now + idx * 0.08 + 0.2);
-      });
-    } else if (type === 'explosion') {
-      // Глубокий рокот детонации камикадзе
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(150, now);
-      osc.frequency.exponentialRampToValueAtTime(30, now + 0.22);
-      gain.gain.setValueAtTime(0.22, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.23);
-    } else if (type === 'boss_spawn') {
-      // Тревожная кибер-сирена появления босса
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(140, now);
-      osc.frequency.linearRampToValueAtTime(320, now + 0.32);
-      gain.gain.setValueAtTime(0.24, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.55);
-    } else if (type === 'game_over') {
-      // Драматический нисходящий сигнал гибели корабля
-      const freqs = [330, 246.94, 196, 130.81];
-      freqs.forEach((freq, idx) => {
-        const osc = audioCtx!.createOscillator();
-        const gain = audioCtx!.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.12);
-        gain.gain.setValueAtTime(0.25, now + idx * 0.12);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.35);
-        osc.connect(gain);
-        gain.connect(audioCtx!.destination);
-        osc.start(now + idx * 0.12);
-        osc.stop(now + idx * 0.12 + 0.38);
-      });
+  }
+}
+
+function warmUpAudioOnGesture(): void {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  for (const type of sfxRawCache.keys()) {
+    decodeSfxBuffer(type, ctx);
+  }
+}
+
+preloadSfxFiles();
+window.addEventListener('pointerdown', warmUpAudioOnGesture, { once: true });
+window.addEventListener('keydown', warmUpAudioOnGesture, { once: true });
+
+function playSoftFallback(type: SoundType, ctx: AudioContext, out: AudioNode): void {
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  const freqMap: Record<SoundType, [number, number, number]> = {
+    blaster: [360, 180, 0.06],
+    enemy_shoot: [240, 140, 0.06],
+    lightning: [480, 260, 0.08],
+    nova: [170, 55, 0.22],
+    chakram: [440, 620, 0.08],
+    explosion: [130, 45, 0.18],
+    player_hit: [150, 65, 0.12],
+    heal: [520, 740, 0.16],
+    upgrade: [640, 880, 0.11],
+    levelup: [523, 784, 0.24],
+    boss_spawn: [120, 220, 0.35],
+    game_over: [260, 110, 0.32],
+  };
+  const [fStart, fEnd, dur] = freqMap[type];
+  osc.frequency.setValueAtTime(fStart, now);
+  osc.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
+  gain.gain.setValueAtTime(0.08, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+  osc.connect(gain);
+  gain.connect(out);
+  osc.start(now);
+  osc.stop(now + dur + 0.01);
+}
+
+function playSound(type: SoundType): void {
+  if (isMuted) return;
+  const cfg = SFX_CONFIG[type];
+  const nowMs = performance.now();
+  const lastMs = sfxLastPlayedAt.get(type) ?? 0;
+  if (nowMs - lastMs < cfg.cooldownMs) return;
+  sfxLastPlayedAt.set(type, nowMs);
+
+  const ctx = ensureAudioContext();
+  if (!ctx || !sfxMasterOut) return;
+
+  try {
+    const buffer = sfxBuffers.get(type);
+    if (buffer) {
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      src.buffer = buffer;
+      if (cfg.pitchJitter > 0) {
+        src.playbackRate.value = 1 + (Math.random() * 2 - 1) * cfg.pitchJitter;
+      }
+      gain.gain.value = cfg.volume;
+      src.connect(gain);
+      gain.connect(sfxMasterOut);
+      src.start();
+    } else {
+      decodeSfxBuffer(type, ctx);
+      playSoftFallback(type, ctx, sfxMasterOut);
     }
   } catch {
     // Безопасный fallback, если аудио заблокировано политикой браузера
