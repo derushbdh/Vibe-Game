@@ -291,6 +291,14 @@ function warmUpAudioOnGesture(): void {
 preloadSfxFiles();
 window.addEventListener('pointerdown', warmUpAudioOnGesture, { once: true });
 window.addEventListener('keydown', warmUpAudioOnGesture, { once: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (bgmAudio && !bgmAudio.paused) bgmAudio.pause();
+    if (state === 'PLAYING') togglePause(true);
+  } else {
+    syncBgmPlayback();
+  }
+});
 
 function playSoftFallback(type: SoundType, ctx: AudioContext, out: AudioNode): void {
   const now = ctx.currentTime;
