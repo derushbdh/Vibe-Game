@@ -54,6 +54,7 @@ import {
   MAX_PARTICLES,
   MAX_FLOAT_TEXTS,
   MAX_GEMS,
+  ENABLE_DEV_AND_BOREDOM_UI,
 } from './game/constants';
 import { startNewAttempt, track } from './analytics';
 
@@ -1413,7 +1414,7 @@ window.addEventListener('keydown', (e) => {
     } else {
       openCodex();
     }
-  } else if (e.code === 'KeyK' && state === 'PLAYING') {
+  } else if (ENABLE_DEV_AND_BOREDOM_UI && e.code === 'KeyK' && state === 'PLAYING') {
     triggerPlayerDeath();
   } else if (e.code === 'KeyM') {
     toggleMute();
@@ -5067,6 +5068,7 @@ function closeBoredom(): void {
 }
 
 function openBoredom(): void {
+  if (!ENABLE_DEV_AND_BOREDOM_UI) return;
   boredomModal.style.display = 'block';
   boredomBtn.classList.add('active');
   playActiveCarpet();
@@ -5119,6 +5121,11 @@ const closeCodexBtn = document.getElementById('closeCodexBtn');
 if (closeCodexBtn) closeCodexBtn.onclick = closeCodex;
 
 updateMuteButtons();
+
+if (boredomBtn) boredomBtn.style.display = ENABLE_DEV_AND_BOREDOM_UI ? '' : 'none';
+if (boredomModal && !ENABLE_DEV_AND_BOREDOM_UI) boredomModal.style.display = 'none';
+if (killPlayerHudBtn) killPlayerHudBtn.style.display = ENABLE_DEV_AND_BOREDOM_UI ? '' : 'none';
+if (killPlayerPauseBtn) killPlayerPauseBtn.style.display = ENABLE_DEV_AND_BOREDOM_UI ? '' : 'none';
 
 if (boredomBtn) boredomBtn.style.pointerEvents = 'none';
 if (boredomModal) boredomModal.style.pointerEvents = 'none';
