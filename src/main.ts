@@ -40,7 +40,7 @@ import {
   ENEMY_BASE_CONTACT_DAMAGE,
   PLAYER_IFRAMES_DURATION_SEC,
   START_GRACE_SEC,
-  BOSS_ATTACK_RANGE,
+  SHOOTER_MAX_ACTIVE,
   BOSS_CATCHUP_DIST,
   ENEMY_REPOSITION_DIST,
   CROWD_CRUSH_EXTRA_DAMAGE_MULT,
@@ -160,7 +160,7 @@ const SFX_CONFIG: Record<SoundType, SfxSettings> = {
   enemy_shoot: { volume: 0.24, cooldownMs: 135, pitchJitter: 0.07 },
   lightning: { volume: 0.36, cooldownMs: 125, pitchJitter: 0.05 },
   nova: { volume: 0.52, cooldownMs: 190, pitchJitter: 0.04 },
-  chakram: { volume: 0.36, cooldownMs: 115, pitchJitter: 0.06 },
+  chakram: { volume: 0.24, cooldownMs: 150, pitchJitter: 0.05 },
   explosion: { volume: 0.48, cooldownMs: 115, pitchJitter: 0.07 },
   player_hit: { volume: 0.55, cooldownMs: 150, pitchJitter: 0.04 },
   heal: { volume: 0.34, cooldownMs: 180, pitchJitter: 0.03 },
@@ -2159,8 +2159,6 @@ function damagePlayer(dmg: number): boolean {
 function findNearestEnemy(fromX: number, fromY: number, excludeSet: Set<Enemy> | null = null): Enemy | null {
   let best: Enemy | null = null;
   let minDist = 700;
-  let nearestBoss: Enemy | null = null;
-  let minBossDist = BOSS_ATTACK_RANGE;
   for (const e of enemies) {
     if (excludeSet && excludeSet.has(e)) continue;
     const d = Math.hypot(e.x - fromX, e.y - fromY);
@@ -2168,14 +2166,6 @@ function findNearestEnemy(fromX: number, fromY: number, excludeSet: Set<Enemy> |
       minDist = d;
       best = e;
     }
-    if (e.type === 'boss' && d <= minBossDist) {
-      minBossDist = d;
-      nearestBoss = e;
-    }
-  }
-  // Приоритет огня по боссу внутри зоны поражения, если обычный враг не вплотную (< 115 px)
-  if (nearestBoss && minDist > 115) {
-    return nearestBoss;
   }
   return best;
 }
@@ -3015,9 +3005,13 @@ function update(dt: number): void {
         const r = Math.random();
         if (elapsed > 40 && r < 0.16) {
           spawnEnemy('tank');
-        } else if (elapsed > 25 && r < 0.38) {
+        } else if (
+          elapsed > 25 &&
+          r < 0.28 &&
+          enemies.filter((e) => e.type === 'shooter').length < SHOOTER_MAX_ACTIVE
+        ) {
           spawnEnemy('shooter');
-        } else if (elapsed > 18 && r < 0.58) {
+        } else if (elapsed > 18 && r < 0.54) {
           spawnEnemy('kamikaze');
         } else if (elapsed > 8 && r < 0.8) {
           spawnEnemy('runner');
@@ -4008,55 +4002,6 @@ function draw(): void {
         ctx.arc(e.x, e.y, 7, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      // Индикатор захвата цели на боссе (показывает, достают ли атаки игрока)
-      const distToBoss = Math.hypot(e.x - player.x, e.y - player.y);
-      const inBossFireRange = distToBoss <= BOSS_ATTACK_RANGE;
-      ctx.save();
-      if (inBossFireRange) {
-        ctx.strokeStyle = 'rgba(0, 255, 204, 0.32)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 6]);
-        ctx.beginPath();
-        ctx.moveTo(player.x, player.y);
-        ctx.lineTo(e.x, e.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        const br = e.r + 17;
-        const corner = 11;
-        ctx.strokeStyle = '#00ffcc';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        // Левый верхний
-        ctx.moveTo(e.x - br, e.y - br + corner);
-        ctx.lineTo(e.x - br, e.y - br);
-        ctx.lineTo(e.x - br + corner, e.y - br);
-        // Правый верхний
-        ctx.moveTo(e.x + br - corner, e.y - br);
-        ctx.lineTo(e.x + br, e.y - br);
-        ctx.lineTo(e.x + br, e.y - br + corner);
-        // Правый нижний
-        ctx.moveTo(e.x + br, e.y + br - corner);
-        ctx.lineTo(e.x + br, e.y + br);
-        ctx.lineTo(e.x + br - corner, e.y + br);
-        // Левый нижний
-        ctx.moveTo(e.x - br + corner, e.y + br);
-        ctx.lineTo(e.x - br, e.y + br);
-        ctx.lineTo(e.x - br, e.y + br - corner);
-        ctx.stroke();
-
-        ctx.textAlign = 'center';
-        ctx.font = "800 11px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillStyle = '#00ffcc';
-        ctx.fillText('🎯 В ЗОНЕ ОГНЯ', e.x, e.y - e.r - 18);
-      } else {
-        ctx.textAlign = 'center';
-        ctx.font = "800 11px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillText('⚠ ПРИБЛИЗЬТЕСЬ ДЛЯ АТАКИ', e.x, e.y - e.r - 18);
-      }
-      ctx.restore();
     }
 
     if (e.hp < e.maxHp || e.type === 'boss') {
@@ -4475,9 +4420,7 @@ function draw(): void {
   activeBosses.forEach((boss, idx) => {
     const isEnraged = boss.hp < boss.maxHp * PHASE2_BOSS_ENRAGE_HP_RATIO;
     const bKind = boss.bossType || 'dreadnought';
-    const bossDist = Math.hypot(boss.x - player.x, boss.y - player.y);
-    const inFireRange = bossDist <= BOSS_ATTACK_RANGE;
-    const barW = Math.min(500, W * 0.64);
+    const barW = Math.min(460, W * 0.6);
     const barH = 12;
     const barX = (W - barW) / 2;
     const barY = BOSS_BAR_BASE_Y + idx * BOSS_BAR_STEP;
@@ -4500,15 +4443,6 @@ function draw(): void {
     ctx.fillText(
       isEnraged ? `⚠ ${bName} [ЯРОСТЬ!]` : `${bName}`,
       barX,
-      barY - 7
-    );
-
-    ctx.textAlign = 'center';
-    ctx.font = "800 11px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillStyle = inFireRange ? '#00ffcc' : '#fbbf24';
-    ctx.fillText(
-      inFireRange ? '🎯 В ЗОНЕ ОГНЯ' : `⚠ ДАЛЕКО (${Math.round(bossDist)}м) — ПРИБЛИЗЬТЕСЬ`,
-      barX + barW / 2,
       barY - 7
     );
 

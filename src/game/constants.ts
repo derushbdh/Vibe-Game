@@ -153,8 +153,8 @@ export const PLAYER_IFRAMES_DURATION_SEC = 0.22;
 /** Стартовый защитный буфер при начале забега (сек) — защита от мгновенной гибели на старте */
 export const START_GRACE_SEC = 4.0;
 
-/** Дистанция прицельного захвата и приоритетного огня по боссу (px) */
-export const BOSS_ATTACK_RANGE = 460;
+/** Максимальное число одновременно активных стреляющих врагов (shooter) на арене */
+export const SHOOTER_MAX_ACTIVE = 6;
 
 /** Дистанция, дальше которой босс включает ускоренное преследование игрока (px) */
 export const BOSS_CATCHUP_DIST = 620;
