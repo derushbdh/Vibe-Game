@@ -4312,20 +4312,6 @@ function draw(): void {
     }
   }
 
-  // Тактический радиус авто-огня по боссу (виден, пока на арене есть босс)
-  if (activeBosses.length > 0) {
-    const anyBossInRange = activeBosses.some((b) => Math.hypot(b.x - player.x, b.y - player.y) <= BOSS_ATTACK_RANGE);
-    ctx.save();
-    ctx.strokeStyle = anyBossInRange ? 'rgba(0, 255, 204, 0.28)' : 'rgba(251, 191, 36, 0.24)';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([10, 8]);
-    ctx.beginPath();
-    ctx.arc(player.x, player.y, BOSS_ATTACK_RANGE, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-
   // Стартовый защитный щит (4 сек при входе в сектор)
   if (startGraceTimer > 0) {
     ctx.save();
@@ -4483,16 +4469,18 @@ function draw(): void {
     ctx.restore();
   }
 
-  // Стеки полосок здоровья боссов сверху экрана
+  // Стеки полосок здоровья боссов (ниже верхнего двухрядного HUD, без перекрытий)
+  const BOSS_BAR_BASE_Y = 122;
+  const BOSS_BAR_STEP = 46;
   activeBosses.forEach((boss, idx) => {
     const isEnraged = boss.hp < boss.maxHp * PHASE2_BOSS_ENRAGE_HP_RATIO;
     const bKind = boss.bossType || 'dreadnought';
     const bossDist = Math.hypot(boss.x - player.x, boss.y - player.y);
     const inFireRange = bossDist <= BOSS_ATTACK_RANGE;
-    const barW = Math.min(540, W * 0.72);
-    const barH = 14;
+    const barW = Math.min(500, W * 0.64);
+    const barH = 12;
     const barX = (W - barW) / 2;
-    const barY = 56 + idx * 44;
+    const barY = BOSS_BAR_BASE_Y + idx * BOSS_BAR_STEP;
 
     const themeColor = bKind === 'archon' ? '#b829ff' : bKind === 'singularity' ? '#ff6600' : '#ff0055';
     const enragedColor = bKind === 'archon' ? '#ff00ff' : bKind === 'singularity' ? '#ffea00' : '#ff0033';
@@ -4500,10 +4488,10 @@ function draw(): void {
     const isFlashing = Boolean(boss.hitFlash && boss.hitFlash > 0);
 
     ctx.fillStyle = 'rgba(8, 10, 18, 0.92)';
-    ctx.fillRect(barX - 8, barY - 24, barW + 16, barH + 32);
+    ctx.fillRect(barX - 8, barY - 22, barW + 16, barH + 30);
     ctx.strokeStyle = isFlashing ? '#ffffff' : activeColor;
     ctx.lineWidth = isFlashing ? 2.4 : 1.8;
-    ctx.strokeRect(barX - 8, barY - 24, barW + 16, barH + 32);
+    ctx.strokeRect(barX - 8, barY - 22, barW + 16, barH + 30);
 
     ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
     ctx.fillStyle = activeColor;
@@ -4512,7 +4500,7 @@ function draw(): void {
     ctx.fillText(
       isEnraged ? `⚠ ${bName} [ЯРОСТЬ!]` : `${bName}`,
       barX,
-      barY - 8
+      barY - 7
     );
 
     ctx.textAlign = 'center';
@@ -4521,7 +4509,7 @@ function draw(): void {
     ctx.fillText(
       inFireRange ? '🎯 В ЗОНЕ ОГНЯ' : `⚠ ДАЛЕКО (${Math.round(bossDist)}м) — ПРИБЛИЗЬТЕСЬ`,
       barX + barW / 2,
-      barY - 8
+      barY - 7
     );
 
     ctx.textAlign = 'right';
@@ -4529,7 +4517,7 @@ function draw(): void {
     ctx.fillStyle = '#ffffff';
     const bossMaxHp = Math.round(boss.maxHp);
     const bossCurHp = Math.min(bossMaxHp, Math.max(0, Math.ceil(boss.hp)));
-    ctx.fillText(`${bossCurHp} / ${bossMaxHp}`, barX + barW, barY - 8);
+    ctx.fillText(`${bossCurHp} / ${bossMaxHp}`, barX + barW, barY - 7);
 
     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.fillRect(barX, barY, barW, barH);
@@ -4551,7 +4539,7 @@ function draw(): void {
     const bannerW = Math.min(480, W * 0.88);
     const bannerH = 50;
     const bannerX = (W - bannerW) / 2;
-    const bannerY = 82;
+    const bannerY = activeBosses.length > 0 ? BOSS_BAR_BASE_Y + activeBosses.length * BOSS_BAR_STEP + 6 : 104;
 
     const pulse = 0.85 + Math.sin(performance.now() * 0.012) * 0.15;
     ctx.fillStyle = 'rgba(10, 12, 22, 0.94)';
@@ -4583,11 +4571,11 @@ function draw(): void {
     ctx.lineWidth = 6;
     ctx.strokeRect(3, 3, W - 6, H - 6);
 
-    let warnY = 82;
+    let warnY = 104;
     if (activeBosses.length > 0) {
-      warnY = 56 + activeBosses.length * 42 + 8;
+      warnY = BOSS_BAR_BASE_Y + activeBosses.length * BOSS_BAR_STEP + 6;
     } else if (bossWarningTimer > 0) {
-      warnY = 138;
+      warnY = 162;
     }
 
     const warnW = Math.min(480, W * 0.9);
