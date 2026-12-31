@@ -5126,6 +5126,7 @@ if (boredomBtn) boredomBtn.style.display = ENABLE_DEV_AND_BOREDOM_UI ? '' : 'non
 if (boredomModal && !ENABLE_DEV_AND_BOREDOM_UI) boredomModal.style.display = 'none';
 if (killPlayerHudBtn) killPlayerHudBtn.style.display = ENABLE_DEV_AND_BOREDOM_UI ? '' : 'none';
 if (killPlayerPauseBtn) killPlayerPauseBtn.style.display = ENABLE_DEV_AND_BOREDOM_UI ? '' : 'none';
+if (telemetryBtn) telemetryBtn.style.display = ENABLE_DEV_AND_BOREDOM_UI ? '' : 'none';
 
 if (boredomBtn) boredomBtn.style.pointerEvents = 'none';
 if (boredomModal) boredomModal.style.pointerEvents = 'none';
