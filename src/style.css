@@ -174,7 +174,7 @@ canvas {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   z-index: 30;
   padding: 18px;
   overflow-y: auto;
@@ -187,6 +187,8 @@ canvas {
   padding: 24px;
   max-width: 720px;
   width: 100%;
+  margin: auto 0;
+  flex-shrink: 0;
   text-align: center;
   box-shadow: 0 0 50px rgba(0, 0, 0, 0.85);
 }
