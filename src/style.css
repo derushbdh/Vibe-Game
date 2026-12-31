@@ -90,7 +90,18 @@ canvas {
   margin-top: 2px;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1050px) {
+  #hud > .hud-col:first-child {
+    max-width: 34vw;
+  }
+  #hud .pill {
+    padding: 4px 8px;
+    font-size: 12.5px;
+    gap: 5px;
+  }
+}
+
+@media (max-width: 720px) {
   #hud > .hud-col:first-child {
     max-width: none;
   }
