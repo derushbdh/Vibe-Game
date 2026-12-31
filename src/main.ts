@@ -160,7 +160,7 @@ const SFX_CONFIG: Record<SoundType, SfxSettings> = {
   enemy_shoot: { volume: 0.24, cooldownMs: 135, pitchJitter: 0.07 },
   lightning: { volume: 0.36, cooldownMs: 125, pitchJitter: 0.05 },
   nova: { volume: 0.52, cooldownMs: 190, pitchJitter: 0.04 },
-  chakram: { volume: 0.24, cooldownMs: 150, pitchJitter: 0.05 },
+  chakram: { volume: 0.13, cooldownMs: 220, pitchJitter: 0.04 },
   explosion: { volume: 0.48, cooldownMs: 115, pitchJitter: 0.07 },
   player_hit: { volume: 0.55, cooldownMs: 150, pitchJitter: 0.04 },
   heal: { volume: 0.34, cooldownMs: 180, pitchJitter: 0.03 },
@@ -352,7 +352,16 @@ function playSound(type: SoundType): void {
         src.playbackRate.value = 1 + (Math.random() * 2 - 1) * cfg.pitchJitter;
       }
       gain.gain.value = cfg.volume;
-      src.connect(gain);
+      if (type === 'chakram') {
+        const softFilter = ctx.createBiquadFilter();
+        softFilter.type = 'lowpass';
+        softFilter.frequency.value = 1400;
+        softFilter.Q.value = 0.5;
+        src.connect(softFilter);
+        softFilter.connect(gain);
+      } else {
+        src.connect(gain);
+      }
       gain.connect(sfxMasterOut);
       src.start();
     } else {
